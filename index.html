@@ -1,0 +1,859 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <title>Project Starlight — to 谢冰莹</title>
+  <style>
+    :root {
+      --bg: #000000;
+      --silver: #ffffff;
+      --glacier: #e8e8ee;
+      --mist-pink: #f6c9d8;
+      --rose-pink: #e99bb5;
+    }
+
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+      -webkit-tap-highlight-color: transparent;
+    }
+
+    html,
+    body {
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background: #000000;
+      color: var(--silver);
+      font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Noto Sans SC", sans-serif;
+      user-select: none;
+      -webkit-user-select: none;
+    }
+
+    #starlight-canvas {
+      position: fixed;
+      inset: 0;
+      z-index: 1;
+      width: 100%;
+      height: 100%;
+      display: block;
+      background: #000000;
+      touch-action: none;
+    }
+
+    /* 第四幕：Apple 液态玻璃祝福语容器 */
+    #blessings-layer {
+      position: fixed;
+      inset: 0;
+      z-index: 2;
+      pointer-events: none;
+      overflow: hidden;
+    }
+
+    .glass-card {
+      position: absolute;
+      left: 0;
+      top: 0;
+      padding: 8px 16px;
+      border-radius: 999px;
+      background: rgba(255, 255, 255, 0.065);
+      border: 0.5px solid rgba(255, 255, 255, 0.24);
+      box-shadow:
+        inset 0 1px 0 rgba(255, 255, 255, 0.28),
+        0 8px 24px rgba(0, 0, 0, 0.45);
+      backdrop-filter: blur(12px) saturate(135%);
+      -webkit-backdrop-filter: blur(12px) saturate(135%);
+      color: rgba(255, 255, 255, 0.94);
+      font-weight: 400;
+      letter-spacing: 0.04em;
+      white-space: nowrap;
+      opacity: 0;
+      will-change: transform, opacity;
+      transform: translate3d(-50%, -50%, 0) scale(0.76);
+      transition:
+        opacity 0.9s cubic-bezier(0.22, 1, 0.36, 1),
+        transform 1.05s cubic-bezier(0.22, 1.28, 0.36, 1);
+    }
+
+    .glass-card::before {
+      content: "";
+      position: absolute;
+      inset: 0;
+      border-radius: inherit;
+      background: linear-gradient(135deg, rgba(255, 255, 255, 0.16) 0%, rgba(255, 255, 255, 0) 55%);
+      pointer-events: none;
+    }
+
+    .glass-card.is-visible {
+      opacity: var(--card-alpha, 0.88);
+    }
+
+    .glass-card.is-fading {
+      opacity: 0 !important;
+      transition: opacity 1.1s ease-out, transform 1.1s ease-out;
+    }
+
+    @media (max-width: 640px) {
+      .glass-card {
+        padding: 6px 12px;
+        backdrop-filter: blur(8px) saturate(125%);
+        -webkit-backdrop-filter: blur(8px) saturate(125%);
+      }
+    }
+
+    /* 极简操作控制 */
+    .controls {
+      position: fixed;
+      right: max(18px, env(safe-area-inset-right, 18px));
+      bottom: max(18px, env(safe-area-inset-bottom, 18px));
+      z-index: 5;
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+
+    .ctrl-btn {
+      appearance: none;
+      border: 0.5px solid rgba(255, 255, 255, 0.16);
+      background: rgba(255, 255, 255, 0.04);
+      backdrop-filter: blur(10px);
+      -webkit-backdrop-filter: blur(10px);
+      color: rgba(232, 232, 238, 0.48);
+      font-family: inherit;
+      font-size: 12px;
+      letter-spacing: 0.06em;
+      padding: 6px 12px;
+      border-radius: 999px;
+      cursor: pointer;
+      transition: color 0.25s ease, border-color 0.25s ease, background 0.25s ease;
+    }
+
+    .ctrl-btn:hover,
+    .ctrl-btn:active {
+      color: rgba(255, 255, 255, 0.92);
+      border-color: rgba(255, 255, 255, 0.34);
+      background: rgba(255, 255, 255, 0.09);
+    }
+
+    .ctrl-btn[aria-pressed="true"] {
+      color: rgba(255, 255, 255, 0.88);
+      border-color: rgba(246, 201, 216, 0.42);
+    }
+  </style>
+</head>
+<body>
+  <canvas id="starlight-canvas"></canvas>
+  <div id="blessings-layer" aria-hidden="true"></div>
+
+  <div class="controls">
+    <button class="ctrl-btn" id="btn-sound" type="button" aria-pressed="false">音效 · 关</button>
+    <button class="ctrl-btn" id="btn-replay" type="button">重播</button>
+  </div>
+
+  <script>
+    (function () {
+      'use strict';
+
+      // =========================================================
+      // 一、原始内容：50 句中文祝福语（完整保留，不增删不重复）
+      // =========================================================
+      const BLESSINGS = [
+        '好好吃饭', '多喝热水', '别熬夜啦', '天天开心', '要开心哦',
+        '我想你了', '我爱你', '平安喜乐', '万事胜意', '好好爱自己',
+        '心想事成', '迎万难 赢万难', '岁岁年年', '照顾好自己', '记得想我',
+        '早点休息', '顺顺利利', '今天也要开心', '别太累了', '一切都会好的',
+        '保持好心情', '要幸福呀', '一直有我在', '天冷记得加衣', '梦里有我',
+        '按时吃早饭', '每天都想你', '别委屈自己', '记得带伞', '少喝冰的',
+        '累了就歇会', '你最珍贵', '眼里要有光', '未来可期', '永远偏爱你',
+        '好梦甜甜', '烦恼都走开', '记得微笑', '吹风要加衣', '别着凉了',
+        '吃点甜的', '慢慢来不着急', '你已经很棒了', '愿你被温柔以待', '今晚月色很美',
+        '见字如晤', '满心满眼都是你', '朝朝暮暮', '愿你眉眼带笑', '谢冰莹要天天开心'
+      ];
+
+      const FINAL_SIGNATURE = 'to 谢冰莹';
+
+      // 配色规范：银白、冰川银、雾粉、少量玫瑰粉
+      const PALETTE = {
+        silver: '#FFFFFF',
+        glacier: '#E8E8EE',
+        mistPink: '#F6C9D8',
+        rosePink: '#E99BB5'
+      };
+
+      // 五幕时间轴（毫秒）
+      const TIMELINE = {
+        ACT1_END: 4000,   // 0–4s   星尘降临
+        ACT2_END: 9000,   // 4–9s   爱心汇聚
+        ACT3_END: 13000,  // 9–13s  心跳绽放
+        ACT4_END: 25000,  // 13–25s 祝福绽放
+        ACT5_END: 32000   // 25–32s 最终署名（32s后保持静谧片尾）
+      };
+
+      // =========================================================
+      // 二、Canvas 与离屏精灵缓存
+      // =========================================================
+      const canvas = document.getElementById('starlight-canvas');
+      const ctx = canvas.getContext('2d', { alpha: false });
+      const blessingsLayer = document.getElementById('blessings-layer');
+      const btnSound = document.getElementById('btn-sound');
+      const btnReplay = document.getElementById('btn-replay');
+
+      let W = window.innerWidth;
+      let H = window.innerHeight;
+      let isMobile = W < 768;
+      let DPR = isMobile ? Math.min(window.devicePixelRatio || 1, 1.5) : Math.min(window.devicePixelRatio || 1, 2);
+
+      // 离屏光晕精灵（0:银白, 1:冰川银, 2:雾粉, 3:玫瑰粉）
+      const glowSprites = [];
+      function buildGlowSprites() {
+        glowSprites.length = 0;
+        const specs = [
+          { core: '#FFFFFF', mid: 'rgba(255, 255, 255, 0.45)', edge: 'rgba(255, 255, 255, 0)' },
+          { core: '#FFFFFF', mid: 'rgba(232, 232, 238, 0.42)', edge: 'rgba(232, 232, 238, 0)' },
+          { core: '#FFF7FA', mid: 'rgba(246, 201, 216, 0.48)', edge: 'rgba(246, 201, 216, 0)' },
+          { core: '#FFF2F6', mid: 'rgba(233, 155, 181, 0.44)', edge: 'rgba(233, 155, 181, 0)' }
+        ];
+        specs.forEach((s) => {
+          const off = document.createElement('canvas');
+          off.width = 24;
+          off.height = 24;
+          const octx = off.getContext('2d');
+          const g = octx.createRadialGradient(12, 12, 0, 12, 12, 12);
+          g.addColorStop(0, s.core);
+          g.addColorStop(0.26, s.mid);
+          g.addColorStop(1, s.edge);
+          octx.fillStyle = g;
+          octx.fillRect(0, 0, 24, 24);
+          glowSprites.push(off);
+        });
+      }
+
+      // =========================================================
+      // 三、几何采样：双层爱心 & 高密度「to 谢冰莹」点阵
+      // =========================================================
+      function heartFormula(t, scale, cx, cy) {
+        const s = Math.sin(t);
+        const x = 16 * s * s * s;
+        const y = -(13 * Math.cos(t) - 5 * Math.cos(2 * t) - 2 * Math.cos(3 * t) - Math.cos(4 * t));
+        return { x: cx + x * scale, y: cy + y * scale };
+      }
+
+      function sampleSignaturePoints(text) {
+        const off = document.createElement('canvas');
+        const boxW = Math.min(Math.floor(W * 0.92), 840);
+        const boxH = Math.max(140, Math.floor(boxW * 0.34));
+        off.width = boxW;
+        off.height = boxH;
+        const octx = off.getContext('2d');
+
+        let fontSize = isMobile ? 54 : 92;
+        const fontFamily = '"PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Noto Sans SC", -apple-system, sans-serif';
+        octx.font = `600 ${fontSize}px ${fontFamily}`;
+        while (octx.measureText(text).width > boxW * 0.88 && fontSize > 24) {
+          fontSize -= 2;
+          octx.font = `600 ${fontSize}px ${fontFamily}`;
+        }
+
+        octx.clearRect(0, 0, boxW, boxH);
+        octx.fillStyle = '#FFFFFF';
+        octx.textAlign = 'center';
+        octx.textBaseline = 'middle';
+        octx.fillText(text, boxW * 0.5, boxH * 0.5);
+
+        const img = octx.getImageData(0, 0, boxW, boxH).data;
+        const pts = [];
+        const step = 3;
+        const ox = (W - boxW) * 0.5;
+        const oy = (H - boxH) * 0.48;
+
+        for (let y = 0; y < boxH; y += step) {
+          for (let x = 0; x < boxW; x += step) {
+            if (img[(y * boxW + x) * 4 + 3] > 110) {
+              pts.push({
+                x: ox + x + (Math.random() - 0.5) * 0.9,
+                y: oy + y + (Math.random() - 0.5) * 0.9
+              });
+            }
+          }
+        }
+
+        // 及时释放临时离屏 Canvas 内存
+        off.width = 0;
+        off.height = 0;
+
+        for (let i = pts.length - 1; i > 0; i--) {
+          const j = Math.floor(Math.random() * (i + 1));
+          const tmp = pts[i];
+          pts[i] = pts[j];
+          pts[j] = tmp;
+        }
+        return pts;
+      }
+
+      // =========================================================
+      // 四、粒子系统与物理引擎（速度、加速度、阻尼、拖尾、景深）
+      // =========================================================
+      let particles = [];
+      let blessingCards = [];
+      let timelineStart = 0;
+      let pausedAt = 0;
+      let isPaused = false;
+      let rafId = null;
+      let lastFrameTime = 0;
+      let currentAct = 0;
+      let act3BurstTriggered = false;
+      let act4FadingStarted = false;
+
+      // 触摸排斥状态
+      const pointer = { active: false, x: -9999, y: -9999, lastMove: 0 };
+
+      function getParticleCount() {
+        const cores = navigator.hardwareConcurrency || 4;
+        if (isMobile) {
+          return cores >= 6 ? 460 : 360;
+        }
+        return cores >= 8 ? 820 : 660;
+      }
+
+      function initParticles() {
+        const count = getParticleCount();
+        const sigPts = sampleSignaturePoints(FINAL_SIGNATURE);
+        const cx = W * 0.5;
+        const cy = H * 0.48;
+        const heartScale = Math.min(W, H * 0.88) / (isMobile ? 37 : 40);
+
+        particles = [];
+        const coreRatio = 0.88;
+        const coreCount = Math.floor(count * coreRatio);
+
+        for (let i = 0; i < count; i++) {
+          const depth = 0.45 + Math.random() * 0.75;
+          const isOuterHeart = i % 10 < 6;
+          const tAngle = (i / count) * Math.PI * 2 + (Math.random() - 0.5) * 0.06;
+          const layerScale = isOuterHeart
+            ? (0.94 + Math.random() * 0.12)
+            : (0.42 + Math.random() * 0.44);
+          const hp = heartFormula(tAngle, heartScale * layerScale, cx, cy);
+
+          const dx = hp.x - cx;
+          const dy = hp.y - cy;
+          const len = Math.hypot(dx, dy) || 1;
+          const burstDist = (Math.max(W, H) * 0.25) + Math.random() * (Math.max(W, H) * 0.45);
+          const bx = cx + (dx / len) * burstDist + (Math.random() - 0.5) * 90;
+          const by = cy + (dy / len) * burstDist + (Math.random() - 0.5) * 90;
+
+          let sx, sy, isSigCore;
+          if (sigPts.length > 0 && i < coreCount) {
+            const pt = sigPts[Math.floor((i / coreCount) * sigPts.length) % sigPts.length];
+            sx = pt.x;
+            sy = pt.y;
+            isSigCore = true;
+          } else {
+            const ang = Math.random() * Math.PI * 2;
+            const rad = (isMobile ? 120 : 210) + Math.random() * (Math.min(W, H) * 0.36);
+            sx = cx + Math.cos(ang) * rad;
+            sy = cy + Math.sin(ang) * rad * 0.65;
+            isSigCore = false;
+          }
+
+          let spriteIdx = 0;
+          if (!isOuterHeart) {
+            spriteIdx = Math.random() < 0.75 ? 2 : 3;
+          } else {
+            spriteIdx = Math.random() < 0.55 ? 0 : 1;
+          }
+
+          const startX = Math.random() * W;
+          const startY = -20 - Math.random() * (H * 0.85);
+
+          particles.push({
+            x: startX,
+            y: startY,
+            prevX: startX,
+            prevY: startY,
+            vx: (Math.random() - 0.5) * 0.4,
+            vy: (1.2 + Math.random() * 2.2) * depth,
+            fallSpeed: (1.1 + Math.random() * 2.1) * depth,
+            hx: hp.x,
+            hy: hp.y,
+            isOuterHeart,
+            bx,
+            by,
+            sx,
+            sy,
+            isSigCore,
+            depth,
+            size: (isMobile ? 4.2 : 4.6) * depth + Math.random() * 3.2,
+            sigSize: isMobile ? (3.2 + Math.random() * 1.6) : (3.6 + Math.random() * 1.8),
+            spriteIdx,
+            trailColor: isOuterHeart ? PALETTE.glacier : PALETTE.mistPink,
+            baseAlpha: 0.42 + Math.random() * 0.58,
+            twinklePhase: Math.random() * Math.PI * 2,
+            swirlSign: Math.random() < 0.5 ? 1 : -1
+          });
+        }
+      }
+
+      // =========================================================
+      // 五、第四幕：50 句液态玻璃祝福语布局与弹性入场
+      // =========================================================
+      function buildBlessingCards() {
+        blessingsLayer.innerHTML = '';
+        blessingCards = [];
+
+        const total = BLESSINGS.length;
+        const cols = isMobile ? 5 : 10;
+        const rows = Math.ceil(total / cols);
+
+        const padX = isMobile ? 58 : 88;
+        const padTop = isMobile ? 64 : 74;
+        const padBottom = isMobile ? 76 : 84;
+        const usableW = Math.max(120, W - padX * 2);
+        const usableH = Math.max(160, H - padTop - padBottom);
+        const cellW = usableW / cols;
+        const cellH = usableH / rows;
+
+        const cells = [];
+        for (let r = 0; r < rows; r++) {
+          for (let c = 0; c < cols; c++) {
+            cells.push({ r, c });
+          }
+        }
+        for (let i = cells.length - 1; i > 0; i--) {
+          const j = Math.floor(Math.random() * (i + 1));
+          const tmp = cells[i];
+          cells[i] = cells[j];
+          cells[j] = tmp;
+        }
+
+        const appearWindow = 8600;
+
+        for (let i = 0; i < total; i++) {
+          const cell = cells[i];
+          const el = document.createElement('div');
+          el.className = 'glass-card';
+          el.textContent = BLESSINGS[i];
+
+          const scale = 0.88 + Math.random() * 0.24;
+          const alpha = 0.72 + Math.random() * 0.24;
+          const fontSize = isMobile ? (11.5 + Math.random() * 2.5) : (13 + Math.random() * 3.5);
+          el.style.fontSize = `${fontSize.toFixed(1)}px`;
+          el.style.setProperty('--card-alpha', alpha.toFixed(2));
+
+          const baseX = padX + (cell.c + 0.5) * cellW + (Math.random() - 0.5) * cellW * 0.42;
+          const baseY = padTop + (cell.r + 0.5) * cellH + (Math.random() - 0.5) * cellH * 0.42;
+
+          blessingsLayer.appendChild(el);
+
+          blessingCards.push({
+            el,
+            baseX,
+            baseY,
+            scale,
+            appearAt: TIMELINE.ACT3_END + (i / total) * appearWindow,
+            shown: false,
+            driftPhase: Math.random() * Math.PI * 2,
+            driftSpeed: 0.4 + Math.random() * 0.55,
+            driftAmpX: 4 + Math.random() * 8,
+            driftAmpY: 5 + Math.random() * 9
+          });
+        }
+      }
+
+      // =========================================================
+      // 六、极简 Web Audio 音效（默认关闭，不自动播放）
+      // =========================================================
+      let audioCtx = null;
+      let soundEnabled = false;
+
+      function playActCue(act) {
+        if (!soundEnabled) return;
+        try {
+          if (!audioCtx) {
+            const AC = window.AudioContext || window.webkitAudioContext;
+            if (!AC) return;
+            audioCtx = new AC();
+          }
+          if (audioCtx.state === 'suspended') audioCtx.resume();
+
+          const chords = {
+            1: [523.25, 659.25],
+            2: [523.25, 659.25, 783.99],
+            3: [659.25, 783.99, 1046.5],
+            4: [587.33, 739.99, 880.0],
+            5: [523.25, 659.25, 783.99, 987.77, 1318.51]
+          };
+          const notes = chords[act] || chords[1];
+          notes.forEach((freq, idx) => {
+            const t = audioCtx.currentTime + idx * 0.14;
+            const osc = audioCtx.createOscillator();
+            const gain = audioCtx.createGain();
+            osc.type = 'sine';
+            osc.frequency.setValueAtTime(freq, t);
+            gain.gain.setValueAtTime(0.0001, t);
+            gain.gain.exponentialRampToValueAtTime(0.036, t + 0.05);
+            gain.gain.exponentialRampToValueAtTime(0.0001, t + 1.4);
+            osc.connect(gain);
+            gain.connect(audioCtx.destination);
+            osc.start(t);
+            osc.stop(t + 1.45);
+          });
+        } catch (_) {}
+      }
+
+      // =========================================================
+      // 七、统一动画循环（五幕物理推进与渲染）
+      // =========================================================
+      function renderFrame(now) {
+        if (isPaused) return;
+        if (!lastFrameTime) lastFrameTime = now;
+        const dt = Math.min((now - lastFrameTime) / 16.6667, 2.2);
+        lastFrameTime = now;
+
+        const elapsed = now - timelineStart;
+        const sec = elapsed * 0.001;
+
+        let act = 5;
+        if (elapsed < TIMELINE.ACT1_END) act = 1;
+        else if (elapsed < TIMELINE.ACT2_END) act = 2;
+        else if (elapsed < TIMELINE.ACT3_END) act = 3;
+        else if (elapsed < TIMELINE.ACT4_END) act = 4;
+
+        if (act !== currentAct) {
+          currentAct = act;
+          playActCue(act);
+        }
+
+        ctx.globalAlpha = 1;
+        ctx.fillStyle = '#000000';
+        ctx.fillRect(0, 0, W, H);
+
+        const cx = W * 0.5;
+        const cy = H * 0.48;
+
+        let heartBeatScale = 1;
+        let heartGlowBoost = 1;
+        let isBursting = false;
+        if (act === 3) {
+          const t3 = (elapsed - TIMELINE.ACT2_END) / 1000;
+          if (t3 < 2.3) {
+            const pulse1 = Math.exp(-Math.pow((t3 - 0.55) / 0.22, 2));
+            const pulse2 = Math.exp(-Math.pow((t3 - 1.55) / 0.24, 2));
+            const pulse = Math.max(pulse1, pulse2 * 1.15);
+            heartBeatScale = 1 + pulse * 0.11;
+            heartGlowBoost = 1 + pulse * 0.35;
+          } else {
+            isBursting = true;
+            if (!act3BurstTriggered) {
+              act3BurstTriggered = true;
+              for (let i = 0; i < particles.length; i++) {
+                const p = particles[i];
+                const dx = p.x - cx;
+                const dy = p.y - cy;
+                const d = Math.hypot(dx, dy) || 1;
+                const speed = (2.6 + Math.random() * 4.8) * p.depth;
+                p.vx += (dx / d) * speed;
+                p.vy += (dy / d) * speed;
+              }
+            }
+          }
+        }
+
+        if (act === 2 || (act === 3 && !isBursting)) {
+          const fadeIn = act === 2 ? Math.min(1, (elapsed - TIMELINE.ACT1_END) / 2500) : 1;
+          const r = Math.min(W, H) * 0.36 * heartBeatScale;
+          const amb = ctx.createRadialGradient(cx, cy, 0, cx, cy, r);
+          amb.addColorStop(0, `rgba(246, 201, 216, ${0.09 * fadeIn * heartGlowBoost})`);
+          amb.addColorStop(0.55, `rgba(233, 155, 181, ${0.03 * fadeIn})`);
+          amb.addColorStop(1, 'rgba(0, 0, 0, 0)');
+          ctx.fillStyle = amb;
+          ctx.fillRect(cx - r, cy - r, r * 2, r * 2);
+        }
+
+        if (pointer.active && now - pointer.lastMove > 1400) {
+          pointer.active = false;
+        }
+        const repulseRadius = isMobile ? 95 : 130;
+        const repulseRadiusSq = repulseRadius * repulseRadius;
+
+        for (let i = 0; i < particles.length; i++) {
+          const p = particles[i];
+          p.prevX = p.x;
+          p.prevY = p.y;
+
+          if (act === 1) {
+            p.vx += (Math.sin(sec * 0.9 + p.twinklePhase) * 0.012 - p.vx * 0.02) * dt;
+            p.vy += (p.fallSpeed - p.vy) * 0.04 * dt;
+            p.x += p.vx * dt;
+            p.y += p.vy * dt;
+            if (p.y > H + 20) {
+              p.y = -16;
+              p.prevY = p.y;
+              p.x = Math.random() * W;
+              p.prevX = p.x;
+            }
+          } else if (act === 2 || (act === 3 && !isBursting)) {
+            const tx = cx + (p.hx - cx) * heartBeatScale;
+            const ty = cy + (p.hy - cy) * heartBeatScale;
+            const dx = tx - p.x;
+            const dy = ty - p.y;
+            const dist = Math.hypot(dx, dy);
+
+            const spring = act === 2 ? 0.014 : 0.036;
+            const damping = act === 2 ? 0.87 : 0.84;
+            const swirlFactor = act === 2 && dist > 18 ? Math.min(0.012, dist * 0.000045) * p.swirlSign : 0;
+
+            p.vx = (p.vx + dx * spring - dy * swirlFactor) * Math.pow(damping, dt);
+            p.vy = (p.vy + dy * spring + dx * swirlFactor) * Math.pow(damping, dt);
+            p.x += p.vx * dt;
+            p.y += p.vy * dt;
+          } else if ((act === 3 && isBursting) || act === 4) {
+            const tx = p.bx + Math.sin(sec * 0.45 + p.twinklePhase) * 26;
+            const ty = p.by + Math.cos(sec * 0.38 + p.twinklePhase) * 22;
+            const dx = tx - p.x;
+            const dy = ty - p.y;
+            p.vx = (p.vx + dx * 0.0055) * Math.pow(0.92, dt);
+            p.vy = (p.vy + dy * 0.0055) * Math.pow(0.92, dt);
+            p.x += p.vx * dt;
+            p.y += p.vy * dt;
+          } else {
+            const tx = p.sx + (p.isSigCore ? Math.sin(sec * 1.1 + p.twinklePhase) * 0.55 : Math.sin(sec * 0.4 + p.twinklePhase) * 18);
+            const ty = p.sy + (p.isSigCore ? Math.cos(sec * 1.1 + p.twinklePhase) * 0.55 : Math.cos(sec * 0.35 + p.twinklePhase) * 14);
+            const dx = tx - p.x;
+            const dy = ty - p.y;
+            const dist = Math.hypot(dx, dy);
+            const swirl = dist > 20 ? Math.min(0.01, dist * 0.000035) * p.swirlSign : 0;
+
+            p.vx = (p.vx + dx * 0.022 - dy * swirl) * Math.pow(0.84, dt);
+            p.vy = (p.vy + dy * 0.022 + dx * swirl) * Math.pow(0.84, dt);
+            p.x += p.vx * dt;
+            p.y += p.vy * dt;
+          }
+
+          if (pointer.active) {
+            const rx = p.x - pointer.x;
+            const ry = p.y - pointer.y;
+            const rSq = rx * rx + ry * ry;
+            if (rSq < repulseRadiusSq && rSq > 0.01) {
+              const rDist = Math.sqrt(rSq);
+              const force = (1 - rDist / repulseRadius) * 1.8 * dt;
+              p.vx += (rx / rDist) * force;
+              p.vy += (ry / rDist) * force;
+            }
+          }
+
+          let spriteIdx = p.spriteIdx;
+          let drawSize = p.size;
+          let alphaMod = 1;
+
+          if (act === 1 || (act === 3 && isBursting) || act === 4) {
+            spriteIdx = p.spriteIdx < 2 ? p.spriteIdx : (i % 2);
+          } else if (act === 5) {
+            if (p.isSigCore) {
+              spriteIdx = i % 7 === 0 ? 2 : (i % 2);
+              drawSize = p.sigSize;
+              alphaMod = 1.05;
+            } else {
+              spriteIdx = 1;
+              alphaMod = 0.35;
+            }
+          }
+
+          const twinkle = 0.7 + 0.3 * Math.sin(sec * 2.2 + p.twinklePhase);
+          const finalAlpha = Math.min(1, p.baseAlpha * twinkle * alphaMod * heartGlowBoost);
+
+          const speedSq = (p.x - p.prevX) * (p.x - p.prevX) + (p.y - p.prevY) * (p.y - p.prevY);
+          if (speedSq > 0.35) {
+            ctx.globalAlpha = finalAlpha * 0.38;
+            ctx.strokeStyle = act === 1 || act === 4 ? PALETTE.glacier : p.trailColor;
+            ctx.lineWidth = Math.max(0.7, drawSize * 0.22);
+            ctx.beginPath();
+            ctx.moveTo(p.prevX - (p.x - p.prevX) * 2.2, p.prevY - (p.y - p.prevY) * 2.2);
+            ctx.lineTo(p.x, p.y);
+            ctx.stroke();
+          }
+
+          ctx.globalAlpha = finalAlpha;
+          const sp = glowSprites[spriteIdx];
+          const half = drawSize * 0.5;
+          ctx.drawImage(sp, p.x - half, p.y - half, drawSize, drawSize);
+        }
+
+        if (act === 4) {
+          for (let i = 0; i < blessingCards.length; i++) {
+            const c = blessingCards[i];
+            if (!c.shown && elapsed >= c.appearAt) {
+              c.shown = true;
+              c.el.classList.add('is-visible');
+            }
+            if (c.shown) {
+              const fx = c.baseX + Math.sin(sec * c.driftSpeed + c.driftPhase) * c.driftAmpX;
+              const fy = c.baseY + Math.cos(sec * c.driftSpeed * 0.85 + c.driftPhase) * c.driftAmpY;
+              c.el.style.transform = `translate3d(${fx.toFixed(1)}px, ${fy.toFixed(1)}px, 0) translate3d(-50%, -50%, 0) scale(${c.scale.toFixed(3)})`;
+            }
+          }
+        } else if (act === 5 && !act4FadingStarted) {
+          act4FadingStarted = true;
+          for (let i = 0; i < blessingCards.length; i++) {
+            blessingCards[i].el.classList.add('is-fading');
+          }
+        }
+
+        rafId = requestAnimationFrame(renderFrame);
+      }
+
+      // =========================================================
+      // 八、生命周期、交互与后台恢复控制
+      // =========================================================
+      function resetAndPlay() {
+        if (rafId) {
+          cancelAnimationFrame(rafId);
+          rafId = null;
+        }
+        currentAct = 0;
+        act3BurstTriggered = false;
+        act4FadingStarted = false;
+        isPaused = false;
+        pausedAt = 0;
+        lastFrameTime = 0;
+        pointer.active = false;
+
+        initParticles();
+        buildBlessingCards();
+
+        timelineStart = performance.now();
+        rafId = requestAnimationFrame(renderFrame);
+      }
+
+      function handleResize() {
+        W = window.innerWidth;
+        H = window.innerHeight;
+        isMobile = W < 768;
+        DPR = isMobile ? Math.min(window.devicePixelRatio || 1, 1.5) : Math.min(window.devicePixelRatio || 1, 2);
+
+        canvas.width = Math.floor(W * DPR);
+        canvas.height = Math.floor(H * DPR);
+        canvas.style.width = W + 'px';
+        canvas.style.height = H + 'px';
+        ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
+
+        const sigPts = sampleSignaturePoints(FINAL_SIGNATURE);
+        const cx = W * 0.5;
+        const cy = H * 0.48;
+        const heartScale = Math.min(W, H * 0.88) / (isMobile ? 37 : 40);
+        const coreCount = Math.floor(particles.length * 0.88);
+
+        for (let i = 0; i < particles.length; i++) {
+          const p = particles[i];
+          const tAngle = (i / particles.length) * Math.PI * 2;
+          const layerScale = p.isOuterHeart ? 0.98 : 0.64;
+          const hp = heartFormula(tAngle, heartScale * layerScale, cx, cy);
+          p.hx = hp.x;
+          p.hy = hp.y;
+
+          if (sigPts.length > 0 && i < coreCount) {
+            const pt = sigPts[Math.floor((i / coreCount) * sigPts.length) % sigPts.length];
+            p.sx = pt.x;
+            p.sy = pt.y;
+          }
+        }
+
+        if (currentAct <= 4) {
+          const prevElapsed = performance.now() - timelineStart;
+          buildBlessingCards();
+          if (currentAct === 4) {
+            for (let i = 0; i < blessingCards.length; i++) {
+              if (prevElapsed >= blessingCards[i].appearAt) {
+                blessingCards[i].shown = true;
+                blessingCards[i].el.classList.add('is-visible');
+              }
+            }
+          }
+        }
+      }
+
+      canvas.addEventListener('pointerdown', (e) => {
+        pointer.active = true;
+        pointer.x = e.clientX;
+        pointer.y = e.clientY;
+        pointer.lastMove = performance.now();
+      });
+
+      canvas.addEventListener('pointermove', (e) => {
+        if (e.pointerType === 'mouse' || pointer.active) {
+          pointer.active = true;
+          pointer.x = e.clientX;
+          pointer.y = e.clientY;
+          pointer.lastMove = performance.now();
+        }
+      });
+
+      canvas.addEventListener('pointerup', () => {
+        pointer.lastMove = performance.now();
+      });
+
+      canvas.addEventListener('pointercancel', () => {
+        pointer.active = false;
+      });
+
+      btnSound.addEventListener('click', () => {
+        soundEnabled = !soundEnabled;
+        btnSound.setAttribute('aria-pressed', String(soundEnabled));
+        btnSound.textContent = soundEnabled ? '音效 · 开' : '音效 · 关';
+        if (soundEnabled) {
+          playActCue(currentAct || 1);
+        }
+      });
+
+      btnReplay.addEventListener('click', () => {
+        resetAndPlay();
+      });
+
+      document.addEventListener('visibilitychange', () => {
+        if (document.hidden) {
+          isPaused = true;
+          pausedAt = performance.now();
+          if (rafId) {
+            cancelAnimationFrame(rafId);
+            rafId = null;
+          }
+        } else if (isPaused) {
+          const now = performance.now();
+          timelineStart += (now - pausedAt);
+          isPaused = false;
+          lastFrameTime = now;
+          rafId = requestAnimationFrame(renderFrame);
+        }
+      });
+
+      let resizeTimer = null;
+      window.addEventListener('resize', () => {
+        clearTimeout(resizeTimer);
+        resizeTimer = setTimeout(handleResize, 120);
+      });
+
+      window.addEventListener('orientationchange', () => {
+        setTimeout(handleResize, 220);
+      });
+
+      window.onload = function () {
+        buildGlowSprites();
+        W = window.innerWidth;
+        H = window.innerHeight;
+        isMobile = W < 768;
+        DPR = isMobile ? Math.min(window.devicePixelRatio || 1, 1.5) : Math.min(window.devicePixelRatio || 1, 2);
+
+        canvas.width = Math.floor(W * DPR);
+        canvas.height = Math.floor(H * DPR);
+        canvas.style.width = W + 'px';
+        canvas.style.height = H + 'px';
+        ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
+
+        resetAndPlay();
+      };
+    })();
+  </script>
+</body>
+</html>
